@@ -19,7 +19,7 @@ services:
       - "8000:8000"
 
   db:
-    image: postgis/postgis:16-3.4-alpine
+    image: pgrouting/pgrouting:16-3.5-4.0.1
     restart: unless-stopped
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-luzflorencia}
