@@ -1,0 +1,7 @@
+.git
+.github
+backend/node_modules
+backend/.env
+Capas
+sql
+*.md
