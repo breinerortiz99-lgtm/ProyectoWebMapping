@@ -27,7 +27,8 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
     volumes:
       - db_data:/var/lib/postgresql/data
-      - ./sql:/docker-entrypoint-initdb.d:ro
+      - ./docker/dokploy-initdb:/docker-entrypoint-initdb.d:ro
+      - ./sql:/docker-entrypoint-initdb.d/sql:ro
 
 volumes:
   db_data:
