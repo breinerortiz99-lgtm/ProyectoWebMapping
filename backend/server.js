@@ -153,16 +153,45 @@ async function writeAudit(req, user, action, details = {}) {
   );
 }
 
+// Claves editables desde /api/admin/settings; si no están en la base de datos
+// o están vacías, el servidor cae de vuelta a la variable de entorno equivalente.
+const SETTING_ENV_FALLBACK = {
+  app_base_url: "APP_BASE_URL",
+  smtp_host: "SMTP_HOST",
+  smtp_port: "SMTP_PORT",
+  smtp_secure: "SMTP_SECURE",
+  smtp_user: "SMTP_USER",
+  smtp_password: "SMTP_PASSWORD",
+  smtp_from: "SMTP_FROM",
+};
+const SETTING_KEYS = Object.keys(SETTING_ENV_FALLBACK);
+
+// Lee la configuración guardada en la base de datos y completa lo que falte con el entorno.
+async function getAllSettings() {
+  const result = await pool.query(
+    "SELECT clave, valor FROM public.configuracion_sistema",
+  );
+  const stored = Object.fromEntries(
+    result.rows.map((row) => [row.clave, row.valor]),
+  );
+  return Object.fromEntries(
+    SETTING_KEYS.map((key) => [
+      key,
+      stored[key]?.trim() || process.env[SETTING_ENV_FALLBACK[key]] || "",
+    ]),
+  );
+}
+
 // Envía el enlace temporal por correo y evita exponer el token en la consola del servidor.
-async function deliverResetLink(email, name, resetUrl) {
+async function deliverResetLink(email, name, resetUrl, settings) {
   const transporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
-    port: Number(process.env.SMTP_PORT || 587),
-    secure: process.env.SMTP_SECURE === "true",
-    auth: { user: process.env.SMTP_USER, pass: process.env.SMTP_PASSWORD },
+    host: settings.smtp_host,
+    port: Number(settings.smtp_port || 587),
+    secure: settings.smtp_secure === "true",
+    auth: { user: settings.smtp_user, pass: settings.smtp_password },
   });
   await transporter.sendMail({
-    from: process.env.SMTP_FROM,
+    from: settings.smtp_from,
     to: email,
     subject: "Restablece tu contraseña de LuzFlorencia",
     text:
@@ -306,8 +335,9 @@ app.post("/api/auth/login", async (req, res) => {
 // Responde igual exista o no la cuenta, para no revelar qué correos están registrados.
 app.post("/api/auth/forgot-password", async (req, res) => {
   requireDatabase();
-  const smtpSettings = ["SMTP_HOST", "SMTP_USER", "SMTP_PASSWORD", "SMTP_FROM"];
-  if (smtpSettings.some((key) => !process.env[key]?.trim())) {
+  const settings = await getAllSettings();
+  const requiredSmtp = ["smtp_host", "smtp_user", "smtp_password", "smtp_from"];
+  if (requiredSmtp.some((key) => !settings[key]?.trim())) {
     throw new HttpError(
       503,
       "La recuperación por correo aún no está configurada. Contacta al administrador del sistema.",
@@ -332,10 +362,10 @@ app.post("/api/auth/forgot-password", async (req, res) => {
     await writeAudit(req, user, "RECUPERACION_SOLICITADA");
     // Conserva el mismo host con el que el usuario abrió la app (localhost o 127.0.0.1).
     // APP_BASE_URL se usa cuando el sitio está publicado detrás de un dominio/proxy.
-    const baseUrl = (process.env.APP_BASE_URL || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
+    const baseUrl = (settings.app_base_url || `${req.protocol}://${req.get("host")}`).replace(/\/$/, "");
     const resetUrl = `${baseUrl}/pages/reset-password.html?token=${encodeURIComponent(token)}`;
     try {
-      await deliverResetLink(email, user.name, resetUrl);
+      await deliverResetLink(email, user.name, resetUrl, settings);
     } catch (error) {
       // Informa el fallo del proveedor SMTP sin afirmar que el correo sí fue enviado.
       console.error("No se pudo entregar el correo de recuperación.");
@@ -791,6 +821,162 @@ app.get("/api/admin/audit", requireRole("administrador"), async (req, res) => {
   await writeAudit(req, req.user, "CONSULTA_AUDITORIA", { limit });
   res.json(result.rows);
 });
+
+// GET /api/admin/users: lista las cuentas para gestionar roles y accesos.
+app.get("/api/admin/users", requireRole("administrador"), async (req, res) => {
+  const result = await pool.query(
+    `SELECT id, nombre AS name, correo AS email, rol AS role,
+            activo AS active, creado_en AS created_at
+     FROM public.usuarios ORDER BY creado_en DESC`,
+  );
+  await writeAudit(req, req.user, "CONSULTA_USUARIOS_ADMIN");
+  res.json(result.rows);
+});
+
+// PATCH /api/admin/users/:id: promueve/degrada el rol o activa/desactiva una cuenta.
+// Un administrador no puede quitarse su propio rol ni desactivarse para evitar quedar sin acceso.
+app.patch(
+  "/api/admin/users/:id",
+  requireRole("administrador"),
+  async (req, res) => {
+    const id = Number(req.params.id);
+    if (!Number.isSafeInteger(id) || id < 1)
+      throw new HttpError(400, "La cuenta indicada no es válida.");
+    const columns = [];
+    const values = [id];
+    if (req.body?.role !== undefined) {
+      const role = String(req.body.role);
+      if (!["usuario", "administrador"].includes(role))
+        throw new HttpError(400, "El rol debe ser usuario o administrador.");
+      if (id === req.user.id && role !== "administrador")
+        throw new HttpError(
+          400,
+          "No puedes quitarte tu propio rol de administrador.",
+        );
+      values.push(role);
+      columns.push(`rol = $${values.length}`);
+    }
+    if (req.body?.active !== undefined) {
+      const active = Boolean(req.body.active);
+      if (id === req.user.id && !active)
+        throw new HttpError(400, "No puedes desactivar tu propia cuenta.");
+      values.push(active);
+      columns.push(`activo = $${values.length}`);
+    }
+    if (!columns.length)
+      throw new HttpError(400, "No hay cambios para aplicar.");
+    const result = await pool.query(
+      `UPDATE public.usuarios SET ${columns.join(", ")} WHERE id = $1
+       RETURNING id, nombre AS name, correo AS email, rol AS role, activo AS active`,
+      values,
+    );
+    if (!result.rowCount)
+      throw new HttpError(404, "No encontramos esa cuenta.");
+    await writeAudit(req, req.user, "USUARIO_ACTUALIZADO", {
+      user_id: id,
+      role: req.body?.role,
+      active: req.body?.active,
+    });
+    res.json(result.rows[0]);
+  },
+);
+
+// Campos de public.alumbrado que el panel admin puede editar; el resto (geometría,
+// identificadores, coordenadas de origen) se mantiene de solo lectura.
+const EDITABLE_LAMP_FIELDS = [
+  "fuente",
+  "potencia",
+  "disposicio",
+  "material",
+  "altura",
+  "tipo",
+  "propiedad",
+  "est_brazo",
+  "est_ilumin",
+  "est_bombil",
+  "est_arranc",
+  "est_conden",
+  "est_balast",
+  "est_fotoce",
+  "observacio",
+  "funcionami",
+];
+
+// PATCH /api/admin/lamps/:gid: actualiza atributos de una luminaria desde el panel admin.
+app.patch(
+  "/api/admin/lamps/:gid",
+  requireRole("administrador"),
+  async (req, res) => {
+    const gid = Number(req.params.gid);
+    if (!Number.isSafeInteger(gid) || gid < 1)
+      throw new HttpError(400, "La luminaria indicada no es válida.");
+    const updates = Object.entries(req.body || {}).filter(([key]) =>
+      EDITABLE_LAMP_FIELDS.includes(key),
+    );
+    if (!updates.length)
+      throw new HttpError(400, "No hay cambios para aplicar.");
+    const values = [gid];
+    const columns = updates.map(([key, value]) => {
+      values.push(String(value ?? "").slice(0, 254));
+      return `"${key}" = $${values.length}`;
+    });
+    const result = await pool.query(
+      `UPDATE public.alumbrado SET ${columns.join(", ")} WHERE gid = $1 RETURNING gid`,
+      values,
+    );
+    if (!result.rowCount)
+      throw new HttpError(404, "No encontramos esa luminaria.");
+    await writeAudit(req, req.user, "LUMINARIA_ACTUALIZADA", {
+      gid,
+      fields: updates.map(([key]) => key),
+    });
+    res.json({ gid, updated: updates.map(([key]) => key) });
+  },
+);
+
+// GET /api/admin/settings: devuelve la configuración editable; la contraseña SMTP
+// nunca se expone, solo si ya hay una guardada (smtp_password_set).
+app.get(
+  "/api/admin/settings",
+  requireRole("administrador"),
+  async (req, res) => {
+    const settings = await getAllSettings();
+    const { smtp_password, ...rest } = settings;
+    await writeAudit(req, req.user, "CONSULTA_CONFIGURACION");
+    res.json({ ...rest, smtp_password_set: Boolean(smtp_password) });
+  },
+);
+
+// PUT /api/admin/settings: guarda valores de configuración en public.configuracion_sistema.
+// smtp_password solo se actualiza si llega no vacío, para no borrar la clave guardada
+// cada vez que el panel se envía sin tocar ese campo.
+app.put(
+  "/api/admin/settings",
+  requireRole("administrador"),
+  async (req, res) => {
+    const updates = SETTING_KEYS.filter(
+      (key) => req.body?.[key] !== undefined,
+    )
+      .map((key) => [key, String(req.body[key] ?? "").trim()])
+      .filter(([key, value]) => key !== "smtp_password" || value !== "");
+    if (!updates.length)
+      throw new HttpError(400, "No hay valores para actualizar.");
+    for (const [key, value] of updates) {
+      if (value.length > 500)
+        throw new HttpError(400, `El valor de ${key} es demasiado largo.`);
+      await pool.query(
+        `INSERT INTO public.configuracion_sistema (clave, valor, actualizado_en)
+         VALUES ($1, $2, now())
+         ON CONFLICT (clave) DO UPDATE SET valor = EXCLUDED.valor, actualizado_en = now()`,
+        [key, value],
+      );
+    }
+    await writeAudit(req, req.user, "CONFIGURACION_ACTUALIZADA", {
+      keys: updates.map(([key]) => key),
+    });
+    res.json({ message: "Configuración actualizada." });
+  },
+);
 
 app.use(express.static(frontendDir));
 app.use((err, _req, res, _next) => {

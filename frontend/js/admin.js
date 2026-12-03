@@ -82,6 +82,55 @@ function adminLampColor(status) {
   if (value.includes("MALO")) return "#d75b52";
   return "#82919b";
 }
+
+// Campos editables de una luminaria; deben coincidir con EDITABLE_LAMP_FIELDS en backend/server.js.
+const LAMP_EDIT_FIELDS = [
+  { key: "est_ilumin", label: "Estado iluminación" },
+  { key: "est_bombil", label: "Estado bombillo" },
+  { key: "potencia", label: "Potencia" },
+  { key: "fuente", label: "Fuente" },
+  { key: "tipo", label: "Tipo" },
+  { key: "observacio", label: "Observación" },
+];
+
+// Construye el formulario de edición que se abre dentro del popup de una luminaria.
+function lampEditForm(feature) {
+  const gid = feature.id;
+  const properties = feature.properties || {};
+  const container = document.createElement("div");
+  container.className = "lamp-edit-popup";
+  container.innerHTML =
+    `<strong>Editar luminaria · ${escapeHtml(properties.cod_ilumin || gid)}</strong>` +
+    LAMP_EDIT_FIELDS.map(
+      ({ key, label }) =>
+        `<label>${escapeHtml(label)}<input data-field="${key}" value="${escapeHtml(properties[key] || "")}"></label>`,
+    ).join("") +
+    `<button type="button">Guardar cambios</button><p class="lamp-edit-status"></p>`;
+  const status = container.querySelector(".lamp-edit-status");
+  container.querySelector("button").addEventListener("click", async () => {
+    const payload = {};
+    container.querySelectorAll("input[data-field]").forEach((input) => {
+      payload[input.dataset.field] = input.value;
+    });
+    status.textContent = "Guardando…";
+    status.style.color = "#6b7f8b";
+    try {
+      await api(`/api/admin/lamps/${gid}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      Object.assign(properties, payload);
+      status.style.color = "#34815d";
+      status.textContent = "Guardado.";
+      await loadAdminMapLayers();
+    } catch (error) {
+      status.style.color = "#b1493d";
+      status.textContent = error.message;
+    }
+  });
+  return container;
+}
 // 2. Cada L.geoJSON define una capa vacía, su estilo y qué ventana mostrar al seleccionarla.
 // Los datos no están escritos aquí: loadAdminMapLayers los solicita a /api/layers/:name.
 const reportLayer = L.layerGroup().addTo(adminMap);
@@ -116,7 +165,9 @@ const lampLayer = L.geoJSON(null, {
       fillColor: adminLampColor(feature.properties?.est_ilumin),
       fillOpacity: 0.9,
     }),
-  onEachFeature: adminFeaturePopup,
+  // Las luminarias abren un formulario de edición en vez del popup de solo lectura.
+  onEachFeature: (feature, layer) =>
+    layer.bindPopup(() => lampEditForm(feature)),
 });
 const adminVectorEntries = [
   // El nombre debe coincidir con una clave de spatialLayers en backend/server.js.
@@ -395,6 +446,119 @@ async function loadAudit() {
     .join("");
 }
 
+let currentAdminId = null;
+
+// Carga la lista de cuentas y dibuja la tabla de usuarios con sus controles de rol/estado.
+async function loadUsers() {
+  const users = await api("/api/admin/users");
+  document.getElementById("userCount").textContent =
+    `${users.length.toLocaleString("es-CO")} cuentas registradas`;
+  const tbody = document.getElementById("userRows");
+  if (!users.length) {
+    tbody.innerHTML =
+      '<tr><td class="empty-row" colspan="5">Todavía no hay usuarios registrados.</td></tr>';
+    return;
+  }
+  tbody.innerHTML = users
+    .map((user) => {
+      const isSelf = Number(user.id) === Number(currentAdminId);
+      return `<tr data-user-id="${Number(user.id)}" class="${isSelf ? "user-row-self" : ""}">
+      <td>${escapeHtml(user.name)}${isSelf ? " <small>(tú)</small>" : ""}</td>
+      <td>${escapeHtml(user.email)}</td>
+      <td><select class="role-select" data-role-id="${Number(user.id)}" ${isSelf ? "disabled" : ""}>
+        ${["usuario", "administrador"].map((role) => `<option value="${role}" ${user.role === role ? "selected" : ""}>${role}</option>`).join("")}
+      </select></td>
+      <td><span class="active-badge ${user.active ? "is-active" : "is-inactive"}">${user.active ? "Activo" : "Inactivo"}</span>
+        <button type="button" class="user-toggle" data-toggle-id="${Number(user.id)}" ${isSelf ? "disabled" : ""}>
+          ${user.active ? "Desactivar" : "Activar"}
+        </button></td>
+      <td>${escapeHtml(dateText(user.created_at))}</td>
+    </tr>`;
+    })
+    .join("");
+  tbody.querySelectorAll(".role-select").forEach((select) =>
+    select.addEventListener("change", async (event) => {
+      const target = event.currentTarget;
+      target.disabled = true;
+      try {
+        await api(`/api/admin/users/${target.dataset.roleId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ role: target.value }),
+        });
+        await Promise.all([loadUsers(), loadAudit()]);
+      } catch (error) {
+        window.alert(error.message);
+        target.disabled = false;
+      }
+    }),
+  );
+  tbody.querySelectorAll(".user-toggle").forEach((button) =>
+    button.addEventListener("click", async (event) => {
+      const target = event.currentTarget;
+      const row = users.find(
+        (user) => Number(user.id) === Number(target.dataset.toggleId),
+      );
+      target.disabled = true;
+      try {
+        await api(`/api/admin/users/${target.dataset.toggleId}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ active: !row.active }),
+        });
+        await Promise.all([loadUsers(), loadAudit()]);
+      } catch (error) {
+        window.alert(error.message);
+        target.disabled = false;
+      }
+    }),
+  );
+}
+
+// Trae la configuración actual y la deja escrita en el formulario (la clave SMTP nunca se repite).
+async function loadSettings() {
+  const settings = await api("/api/admin/settings");
+  const form = document.getElementById("settingsForm");
+  for (const [key, value] of Object.entries(settings)) {
+    const field = form.elements.namedItem(key);
+    if (!field) continue;
+    if (field.type === "checkbox") field.checked = value === "true";
+    else field.value = value;
+  }
+  form.elements.namedItem("smtp_password").placeholder = settings.smtp_password_set
+    ? "Ya configurada · déjalo vacío para no cambiarla"
+    : "Sin configurar";
+}
+
+document
+  .getElementById("settingsForm")
+  .addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const status = document.getElementById("settingsStatus");
+    const payload = Object.fromEntries(
+      ["app_base_url", "smtp_host", "smtp_port", "smtp_user", "smtp_password", "smtp_from"].map(
+        (key) => [key, form.elements.namedItem(key).value],
+      ),
+    );
+    payload.smtp_secure = String(form.elements.namedItem("smtp_secure").checked);
+    status.className = "settings-status";
+    status.textContent = "Guardando…";
+    try {
+      await api("/api/admin/settings", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      status.textContent = "Configuración guardada.";
+      await loadSettings();
+      await loadAudit();
+    } catch (error) {
+      status.className = "settings-status is-error";
+      status.textContent = error.message;
+    }
+  });
+
 // Verifica el rol antes de mostrar el panel; la API también aplica esta restricción.
 async function initializeAdmin() {
   try {
@@ -403,12 +567,15 @@ async function initializeAdmin() {
       window.location.replace("/pages/visor.html");
       return;
     }
+    currentAdminId = response.user.id;
     document.getElementById("adminName").textContent = response.user.name;
     await Promise.all([
       loadSummary(),
       loadReports(),
       loadAudit(),
       loadAdminMapLayers(),
+      loadUsers(),
+      loadSettings(),
     ]);
   } catch (error) {
     document.getElementById("adminMapStatus").textContent = error.message;
@@ -426,6 +593,8 @@ document
       loadReports(),
       loadAudit(),
       loadAdminMapLayers(),
+      loadUsers(),
+      loadSettings(),
     ]),
   );
 document.getElementById("adminLogout").addEventListener("click", async () => {

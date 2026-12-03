@@ -144,6 +144,92 @@
           </table>
         </div>
       </section>
+      <section class="panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">ACCESOS</p>
+            <h2>Usuarios</h2>
+            <p id="userCount">Cargando usuarios…</p>
+          </div>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Nombre</th>
+                <th>Correo</th>
+                <th>Rol</th>
+                <th>Estado</th>
+                <th>Registrado</th>
+              </tr>
+            </thead>
+            <tbody id="userRows">
+              <tr>
+                <td colspan="5">Cargando usuarios…</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-heading">
+          <div>
+            <p class="eyebrow">SISTEMA</p>
+            <h2>Configuración</h2>
+            <p>
+              Dominio público y servidor de correo para recuperación de
+              contraseña. Si dejas un campo vacío, se usa la variable de
+              entorno configurada en el despliegue.
+            </p>
+          </div>
+        </div>
+        <form id="settingsForm" class="settings-form">
+          <label
+            >URL pública (APP_BASE_URL)
+            <input
+              type="text"
+              name="app_base_url"
+              placeholder="https://luzflorencia.zogui.cloud"
+          /></label>
+          <label
+            >Servidor SMTP (SMTP_HOST)
+            <input
+              type="text"
+              name="smtp_host"
+              placeholder="smtp-relay.brevo.com"
+          /></label>
+          <label
+            >Puerto SMTP (SMTP_PORT)
+            <input type="text" name="smtp_port" placeholder="587"
+          /></label>
+          <label class="checkbox-label"
+            ><input type="checkbox" name="smtp_secure" /> Usar TLS
+            implícito (SMTP_SECURE)</label
+          >
+          <label
+            >Usuario SMTP (SMTP_USER)
+            <input type="text" name="smtp_user"
+          /></label>
+          <label
+            >Contraseña SMTP (SMTP_PASSWORD)
+            <input
+              type="password"
+              name="smtp_password"
+              placeholder="Déjalo vacío para mantener la actual"
+          /></label>
+          <label
+            >Remitente (SMTP_FROM)
+            <input
+              type="text"
+              name="smtp_from"
+              placeholder="LuzFlorencia &lt;cuenta@dominio.com&gt;"
+          /></label>
+          <p id="settingsStatus" class="settings-status"></p>
+          <button type="submit" class="refresh-button">
+            Guardar configuración
+          </button>
+        </form>
+      </section>
       <footer class="admin-footer">
         LuzFlorencia · Herramientas administrativas
       </footer>

@@ -9,3 +9,4 @@
 \i /docker-entrypoint-initdb.d/sql/create_reports.sql
 \i /docker-entrypoint-initdb.d/sql/create_accounts.sql
 \i /docker-entrypoint-initdb.d/sql/prepare_routing.sql
+\i /docker-entrypoint-initdb.d/sql/create_settings.sql

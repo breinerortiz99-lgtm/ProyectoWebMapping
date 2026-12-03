@@ -3,3 +3,24 @@
 
 /* Compact, collapsible legend and map controls for small screens. */
 .admin-legend{background:#fff;border:1px solid #dce6ea;border-radius:8px;box-shadow:0 2px 12px #102a4324;overflow:hidden;max-width:min(230px,calc(100vw - 32px));font:10px 'DM Sans',sans-serif;color:#385468}.admin-legend-toggle{display:flex;align-items:center;justify-content:space-between;gap:16px;width:100%;padding:9px 11px;border:0;background:#fff;color:#18374b;font:700 10px 'DM Sans',sans-serif;cursor:pointer}.admin-legend-content{padding:0 11px 10px;line-height:1.5}.admin-legend-content[hidden]{display:none!important}.admin-legend-content p{margin:8px 0 3px;color:#147e96;font-weight:800}.admin-legend-content>div{display:flex;align-items:center;gap:7px;margin:3px 0}.legend-dot{display:inline-block;width:9px;height:9px;border:1px solid #fff;border-radius:50%;box-shadow:0 0 0 1px #9eabb2;flex:0 0 9px}.report-open{background:#e7793e}.report-done,.lamp-good{background:#3a9369}.lamp-regular{background:#e4b544}.lamp-bad{background:#d75b52}.lamp-unknown{background:#929da5}.legend-fill{width:12px;height:9px;background:#43a4a033;border:1px solid #43a4a0;flex:0 0 12px}.legend-line{width:12px;border-top:2px solid #507f9e;flex:0 0 12px}.leaflet-control-layers{max-width:calc(100vw - 28px)}.leaflet-control-minimap{border:2px solid #fff!important;box-shadow:0 1px 8px #102a4340!important}@media(max-width:600px){.admin-legend{max-width:170px}.admin-legend-toggle{padding:8px 9px}.admin-legend-content{padding:0 9px 8px;max-height:40vh;overflow:auto}.leaflet-control-layers-expanded{max-width:min(210px,calc(100vw - 24px));max-height:45vh;overflow:auto}}
+
+/* User management, settings form, and the lamp-edit popup form. */
+.role-select{border:1px solid #d9e4e8;border-radius:6px;background:#fff;color:#29485b;padding:5px 6px;font:10px 'DM Sans',sans-serif}
+.active-badge{display:inline-block;padding:3px 8px;border-radius:12px;font:700 9px 'DM Sans',sans-serif}
+.active-badge.is-active{background:#e4f3ec;color:#34815d}
+.active-badge.is-inactive{background:#fbe9e7;color:#b1493d}
+.user-toggle{margin-left:8px;border:1px solid #d9e4e8;border-radius:6px;background:#fff;color:#29485b;padding:5px 8px;font:9px 'DM Sans',sans-serif;cursor:pointer}
+.user-row-self{background:#f5fbfc}
+.settings-form{display:grid;grid-template-columns:repeat(2,1fr);gap:13px 16px}
+.settings-form label{display:flex;flex-direction:column;gap:5px;color:#4a6472;font-size:10px;font-weight:600}
+.settings-form input[type="text"],.settings-form input[type="password"]{border:1px solid #d9e4e8;border-radius:7px;padding:9px 10px;font:11px 'DM Sans',sans-serif;color:#18374b}
+.settings-form .checkbox-label{flex-direction:row;align-items:center;gap:8px}
+.settings-form button{justify-self:start;grid-column:1/-1}
+.settings-status{grid-column:1/-1;margin:0;font-size:10px;color:#147e96;min-height:13px}
+.settings-status.is-error{color:#b1493d}
+.lamp-edit-popup{min-width:230px;color:#29465a;font:11px/1.5 'DM Sans',sans-serif}
+.lamp-edit-popup label{display:block;margin:6px 0 2px;font-size:9px;color:#6b7f8b;font-weight:700}
+.lamp-edit-popup input,.lamp-edit-popup select{width:100%;border:1px solid #d9e4e8;border-radius:5px;padding:5px 6px;font:10px 'DM Sans',sans-serif}
+.lamp-edit-popup button{margin-top:9px;border:0;border-radius:6px;background:#147e96;color:#fff;padding:7px 10px;font:700 10px 'DM Sans',sans-serif;cursor:pointer}
+.lamp-edit-popup .lamp-edit-status{margin:6px 0 0;font-size:9px;color:#b1493d;min-height:11px}
+@media(max-width:600px){.settings-form{grid-template-columns:1fr}}
